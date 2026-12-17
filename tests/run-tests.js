@@ -5,7 +5,11 @@
 const path = require('path');
 const expr = require(path.join(__dirname, '..', 'assets/js/lib/expr.js'));
 const algo = require(path.join(__dirname, '..', 'assets/js/lib/algos.js'));
+
 require(path.join(__dirname, '..', 'assets/js/lib/util.js'));
+require(path.join(__dirname, '..', 'assets/js/lib/store.js'));
+require(path.join(__dirname, '..', 'assets/js/lib/note.js'));
+require(path.join(__dirname, '..', 'assets/js/lib/assistant.js'));
 const util = globalThis.OptLab.util;
 const suite = require(path.join(__dirname, '..', 'assets/js/lib/test-suite.js'));
 

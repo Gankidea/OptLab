@@ -1,6 +1,6 @@
 /* ============================================================
  * OptLab 教学版 —— 算法核心库
- * 包含：区间收缩 / 点搜索 / 线性规划（单纯形·两阶段）/ SMO / 小型神经网络
+ * 包含：区间消去 / 导数法 / 线性规划（单纯形·两阶段）/ SMO / 小型神经网络
  * 所有算法均为纯函数式实现，不依赖 DOM，可在 Node 中直接测试
  *
  * ============================================================ */
@@ -11,7 +11,7 @@
   var EPS = 1e-10;
 
   /* ============================================================
-   * 一、一维搜索：区间收缩法
+   * 一、一维搜索：区间消去法
    * ============================================================ */
 
   function fibSequence(n) {
@@ -21,7 +21,7 @@
   }
 
   /**
-   * 区间收缩法统一求解器
+   * 区间消去法统一求解器
    * @param {Object} cfg {method:'golden'|'fibonacci'|'bisection', f, df, a, b, eps, maxIter}
    */
   function rangeSearch(cfg) {
@@ -152,7 +152,7 @@
   }
 
   /* ============================================================
-   * 二、一维搜索：点搜索法
+   * 二、一维搜索：导数法
    * ============================================================ */
 
   function pointSearch(cfg) {
@@ -265,6 +265,771 @@
       if (Math.abs(d) > 1e-12) prev = d;
     }
     return count;
+  }
+
+  /* ============================================================
+   * 二之三、多维无约束优化（n = 2）：最速下降 / 共轭梯度 / BFGS / 牛顿
+   * 目标函数由调用方以 f(x, y) 形式传入，梯度与海森矩阵用中心差分近似，
+   * 不要求使用者提供解析导数。一次算完全部迭代并保存快照，界面按索引回放。
+   * ============================================================ */
+
+  /** 二维梯度：中心差分，步长按坐标量级缩放，避免 x 很大时精度骤降 */
+  function grad2(f, x, y) {
+    var hx = 1e-6 * Math.max(1, Math.abs(x));
+    var hy = 1e-6 * Math.max(1, Math.abs(y));
+    return [
+      (f(x + hx, y) - f(x - hx, y)) / (2 * hx),
+      (f(x, y + hy) - f(x, y - hy)) / (2 * hy)
+    ];
+  }
+
+  /** 二维海森矩阵：对角线用二阶差分，交叉项用四点差分（结果强制对称） */
+  function hess2(f, x, y) {
+    var hx = 1e-4 * Math.max(1, Math.abs(x));
+    var hy = 1e-4 * Math.max(1, Math.abs(y));
+    var f00 = f(x, y);
+    var fxp = f(x + hx, y), fxm = f(x - hx, y);
+    var fyp = f(x, y + hy), fym = f(x, y - hy);
+    var fpp = f(x + hx, y + hy), fpm = f(x + hx, y - hy);
+    var fmp = f(x - hx, y + hy), fmm = f(x - hx, y - hy);
+    var fxx = (fxp - 2 * f00 + fxm) / (hx * hx);
+    var fyy = (fyp - 2 * f00 + fym) / (hy * hy);
+    var fxy = (fpp - fpm - fmp + fmm) / (4 * hx * hy);
+    return [[fxx, fxy], [fxy, fyy]];
+  }
+
+  /**
+   * 精确线搜索：沿方向 d 先做倍增试探确定包含极小点的区间，
+   * 再用黄金分割把一维问题 min φ(α) = f(x + αd) 收缩到高精度。
+   * @returns {{alpha:number, ok:boolean, tries:number}}
+   */
+  function exactLine2(f, x, y, d, g) {
+    var slope = g[0] * d[0] + g[1] * d[1];
+    if (!(slope < 0)) return { alpha: 0, ok: false, tries: 0 };
+    function phi(a) { return f(x + a * d[0], y + a * d[1]); }
+    // 倍增试探：只要新点的函数值不高于半程点，就把区间右端翻倍。
+    // 这样得到的 [0, hi] 一定包住一维极小点，避免把极小点排除在区间外。
+    var hi = 1, fhi = phi(1), tries = 2, guard = 0;
+    while (guard < 40 && hi < 1e6 && isFinite(fhi) && fhi <= phi(hi / 2)) {
+      hi *= 2;
+      fhi = phi(hi);
+      tries++; guard++;
+    }
+    if (!isFinite(fhi)) hi /= 2;
+    var lo = 0;
+    var rho = (3 - Math.sqrt(5)) / 2;
+    for (var i = 0; i < 80; i++) {
+      var a1 = lo + rho * (hi - lo), b1 = hi - rho * (hi - lo);
+      var f1 = phi(a1), f2 = phi(b1);
+      tries += 2;
+      if (f1 < f2) hi = b1; else lo = a1;
+      if (hi - lo < 1e-13 * (1 + Math.abs(hi))) break;
+    }
+    var alpha = (lo + hi) / 2;
+    // 非凸函数的一维切片上，黄金分割可能停在比 φ(0) 更高的局部极小；
+    // 此时按回溯方式减半步长，保证每步严格下降。
+    var f0 = phi(0);
+    var fBest = phi(alpha);
+    tries++;
+    for (var t = 0; t < 40 && (!isFinite(fBest) || fBest >= f0) && alpha > 1e-14; t++) {
+      alpha *= 0.5;
+      fBest = phi(alpha);
+      tries++;
+    }
+    if (!isFinite(fBest) || fBest >= f0) return { alpha: 0, ok: false, tries: tries };
+    return { alpha: alpha, ok: true, tries: tries };
+  }
+
+  /**
+   * Armijo 回溯线搜索：从 α₀ 开始反复减半，直到
+   * f(x + αd) ≤ f(x) + c₁·α·gᵀd 成立。
+   * @returns {{alpha:number, ok:boolean, tries:number}}
+   */
+  function armijo2(f, x, y, d, g, alpha0) {
+    var c1 = 1e-4;
+    var slope = g[0] * d[0] + g[1] * d[1];
+    if (!(slope < 0)) return { alpha: 0, ok: false, tries: 0 };
+    var f0 = f(x, y);
+    var a = (isFinite(alpha0) && alpha0 > 0) ? alpha0 : 1;
+    for (var i = 0; i < 40; i++) {
+      var fv = f(x + a * d[0], y + a * d[1]);
+      if (isFinite(fv) && fv <= f0 + c1 * a * slope) return { alpha: a, ok: true, tries: i + 1 };
+      a *= 0.5;
+    }
+    return { alpha: a, ok: false, tries: 40 };
+  }
+
+  /** 课堂用的四个二维测试函数（含初始点、绘图范围与已知最优值） */
+  var UNC2D_PRESETS = [
+    {
+      id: 'bowl', name: '正定二次（碗形）', expr: 'x² + 4y²', text: 'x^2 + 4*y^2',
+      f: function (x, y) { return x * x + 4 * y * y; },
+      x0: [-2, 1.5], domain: { x: [-3, 3], y: [-3, 3] }, optimum: [0, 0],
+      note: '严格凸且条件数适中：四种方法都能收敛，可直接比较迭代次数与路径形状。'
+    },
+    {
+      id: 'ill', name: '病态二次（狭长谷）', expr: '½(u² + 40v²)，u=(x+y)/√2，v=(x−y)/√2',
+      text: '0.5*(((x+y)/sqrt(2))^2 + 40*((x-y)/sqrt(2))^2)',
+      f: function (x, y) {
+        var u = (x + y) * Math.SQRT1_2, v = (x - y) * Math.SQRT1_2;
+        return 0.5 * (u * u + 40 * v * v);
+      },
+      x0: [1.5, 0.8], domain: { x: [-2.6, 2.6], y: [-2.6, 2.6] }, optimum: [0, 0],
+      note: '条件数约 40 的倾斜椭球：最速下降只能沿负梯度走，在狭谷两侧反复横跳；共轭梯度与拟牛顿法利用方向信息，几步就到。'
+    },
+    {
+      id: 'rosen', name: 'Rosenbrock 香蕉函数', expr: '(1−x)² + 100(y−x²)²',
+      text: '(1-x)^2 + 100*(y-x^2)^2',
+      f: function (x, y) { var t = y - x * x; return (1 - x) * (1 - x) + 100 * t * t; },
+      x0: [-1.2, 1], domain: { x: [-2, 2], y: [-1, 3] }, optimum: [1, 1],
+      note: '经典非凸测试函数：等高线是弯曲的窄谷，负梯度方向几乎不指向最优点。'
+    },
+    {
+      id: 'himmel', name: 'Himmelblau（多峰）', expr: '(x²+y−11)² + (x+y²−7)²',
+      text: '(x^2+y-11)^2 + (x+y^2-7)^2',
+      f: function (x, y) { var a = x * x + y - 11, b = x + y * y - 7; return a * a + b * b; },
+      x0: [0, 0], domain: { x: [-5.4, 5.4], y: [-5.4, 5.4] }, optimum: [3, 2],
+      note: '有 4 个局部极小点（函数值都是 0）：起点决定落到哪一个，用来讨论初值敏感性。'
+    }
+  ];
+
+  var UNC2D_METHODS = ['gd', 'cg', 'bfgs', 'newton'];
+
+  /**
+   * 二维无约束极小化统一求解器
+   * @param {Object} cfg {method:'gd'|'cg'|'bfgs'|'newton', f:function(x,y), x0:[x,y],
+   *                      search:'armijo'|'fixed', alpha, tol, maxIter}
+   * @returns {{method,search,steps,iterations,x,f,gnorm,status}}
+   */
+  function unc2dSolve(cfg) {
+    var method = cfg.method || 'bfgs';
+    if (UNC2D_METHODS.indexOf(method) < 0) throw new Error('未知方法：' + method);
+    var f = cfg.f;
+    if (typeof f !== 'function') throw new Error('缺少目标函数 f(x, y)');
+    var x0 = cfg.x0 || [0, 0];
+    var x = [Number(x0[0]), Number(x0[1])];
+    if (!isFinite(x[0]) || !isFinite(x[1])) throw new Error('初始点必须是有限数');
+    var search = cfg.search === 'fixed' ? 'fixed' : cfg.search === 'armijo' ? 'armijo' : 'exact';
+    var alpha0 = cfg.alpha === undefined ? 0.1 : Number(cfg.alpha);
+    var tol = cfg.tol === undefined ? 1e-6 : Number(cfg.tol);
+    var maxIter = cfg.maxIter === undefined ? 200 : cfg.maxIter;
+    if (!(tol > 0) || !isFinite(tol)) throw new Error('梯度容差必须为正数');
+    if (!(alpha0 > 0) || !isFinite(alpha0)) throw new Error('步长必须为正数');
+    if (!Number.isSafeInteger(maxIter) || maxIter < 1 || maxIter > 5000) throw new Error('最大迭代次数请填写 1～5000 的整数');
+
+    var fv = f(x[0], x[1]);
+    if (!isFinite(fv)) throw new Error('初始点处函数值不是有限数，请检查定义域');
+
+    var H = [[1, 0], [0, 1]];
+    var prevG = null, prevD = null;
+    var steps = [];
+    var k = 0, status = 'running';
+    var g = grad2(f, x[0], x[1]);
+    var gnorm = Math.sqrt(g[0] * g[0] + g[1] * g[1]);
+
+    steps.push({
+      k: 0, x: x[0], y: x[1], f: fv, g: [g[0], g[1]], gnorm: gnorm,
+      alpha: null, direction: [0, 0], tries: 0, note: '初始点'
+    });
+
+    while (k < maxIter) {
+      if (!isFinite(fv) || !isFinite(g[0]) || !isFinite(g[1])) { status = 'diverged'; break; }
+      if (gnorm < tol) { status = 'converged'; break; }
+
+      var d;
+      if (method === 'gd') {
+        d = [-g[0], -g[1]];
+      } else if (method === 'cg') {
+        if (!prevG || !prevD) {
+          d = [-g[0], -g[1]];
+        } else {
+          // Fletcher–Reeves：β = ‖gₖ‖² / ‖gₖ₋₁‖²
+          var denom = prevG[0] * prevG[0] + prevG[1] * prevG[1];
+          var beta = denom > 1e-300 ? (gnorm * gnorm) / denom : 0;
+          d = [-g[0] + beta * prevD[0], -g[1] + beta * prevD[1]];
+          // 失去下降性（数值误差或非凸函数）时重启为最速下降方向
+          if (g[0] * d[0] + g[1] * d[1] >= 0) d = [-g[0], -g[1]];
+        }
+      } else if (method === 'bfgs') {
+        d = [-(H[0][0] * g[0] + H[0][1] * g[1]), -(H[1][0] * g[0] + H[1][1] * g[1])];
+        if (g[0] * d[0] + g[1] * d[1] >= 0) {
+          H = [[1, 0], [0, 1]];
+          d = [-g[0], -g[1]];
+        }
+      } else {
+        // 牛顿法：解 H·d = −g；海森非正定时退化为最速下降方向
+        var Hs = hess2(f, x[0], x[1]);
+        var det = Hs[0][0] * Hs[1][1] - Hs[0][1] * Hs[1][0];
+        if (!isFinite(det) || Hs[0][0] <= 0 || det <= 0) {
+          d = [-g[0], -g[1]];
+        } else {
+          d = [
+            -(Hs[1][1] * g[0] - Hs[0][1] * g[1]) / det,
+            -(-Hs[1][0] * g[0] + Hs[0][0] * g[1]) / det
+          ];
+        }
+      }
+
+      if (!isFinite(d[0]) || !isFinite(d[1])) { status = 'diverged'; break; }
+
+      var alpha, tries = 0, lsOk = true;
+      if (search === 'fixed') {
+        alpha = alpha0;
+      } else if (search === 'armijo') {
+        var lsA = armijo2(f, x[0], x[1], d, g, 1);
+        alpha = lsA.alpha; tries = lsA.tries; lsOk = lsA.ok;
+      } else {
+        var lsE = exactLine2(f, x[0], x[1], d, g);
+        alpha = lsE.alpha; tries = lsE.tries; lsOk = lsE.ok;
+      }
+
+      var nx = x[0] + alpha * d[0], ny = x[1] + alpha * d[1];
+      var nf = f(nx, ny);
+      var ng = isFinite(nf) ? grad2(f, nx, ny) : [NaN, NaN];
+      var ngnorm = Math.sqrt(ng[0] * ng[0] + ng[1] * ng[1]);
+
+      if (!isFinite(nx) || !isFinite(ny) || Math.abs(nx) > 1e10 || Math.abs(ny) > 1e10 || !isFinite(nf)) {
+        k++;
+        steps.push({
+          k: k, x: nx, y: ny, f: nf, g: ng, gnorm: ngnorm,
+          alpha: alpha, direction: d.slice(), tries: tries,
+          note: '迭代发散', lsOk: false
+        });
+        status = 'diverged';
+        break;
+      }
+
+      // 拟牛顿矩阵更新：H ← (I − ρ s yᵀ)H(I − ρ y sᵀ) + ρ s sᵀ，ρ = 1/(yᵀs)
+      var sVec = [nx - x[0], ny - x[1]];
+      var yVec = [ng[0] - g[0], ng[1] - g[1]];
+      var sy = sVec[0] * yVec[0] + sVec[1] * yVec[1];
+      if (method === 'bfgs' && isFinite(sy) && sy > 1e-10) {
+        var rho = 1 / sy;
+        var Hy = [H[0][0] * yVec[0] + H[0][1] * yVec[1], H[1][0] * yVec[0] + H[1][1] * yVec[1]];
+        var coef = rho * (1 + rho * (yVec[0] * Hy[0] + yVec[1] * Hy[1]));
+        var h00 = H[0][0] - rho * (sVec[0] * Hy[0] + Hy[0] * sVec[0]) + coef * sVec[0] * sVec[0];
+        var h01 = H[0][1] - rho * (sVec[0] * Hy[1] + Hy[0] * sVec[1]) + coef * sVec[0] * sVec[1];
+        var h11 = H[1][1] - rho * (sVec[1] * Hy[1] + Hy[1] * sVec[1]) + coef * sVec[1] * sVec[1];
+        H = [[h00, h01], [h01, h11]];
+      }
+
+      prevG = [g[0], g[1]];
+      prevD = [d[0], d[1]];
+      x = [nx, ny]; fv = nf; g = ng; gnorm = ngnorm; k++;
+
+      steps.push({
+        k: k, x: nx, y: ny, f: nf, g: [ng[0], ng[1]], gnorm: ngnorm,
+        alpha: alpha, direction: d.slice(), tries: tries,
+        note: method === 'newton' ? '牛顿方向' : method === 'cg' ? '共轭方向' :
+          method === 'bfgs' ? '拟牛顿方向' : '负梯度方向',
+        lsOk: lsOk
+      });
+
+      if (!lsOk) { status = 'stagnant'; break; }
+      if (gnorm < tol) { status = 'converged'; break; }
+      if (Math.abs(alpha * Math.sqrt(d[0] * d[0] + d[1] * d[1])) < 1e-14) { status = 'stagnant'; break; }
+    }
+
+    if (status === 'running') status = 'max_iter';
+
+    var last = steps[steps.length - 1];
+    return {
+      method: method, search: search, steps: steps, iterations: k,
+      x: [last.x, last.y], f: last.f, gnorm: last.gnorm,
+      status: status, tol: tol, alpha: alpha0, maxIter: maxIter
+    };
+  }
+
+  /* ============================================================
+   * 二之四、约束优化：外点罚函数（含乘子估计与 KKT 残差）
+   * 目标函数与约束均由调用方以 f(x, y)、g(x, y) 形式传入，约束统一写成
+   * g(x, y) ≤ 0。外层把罚因子 μ 逐次放大，内层用 BFGS 极小化罚函数
+   *   P(x, μ) = f(x) + μ·Σ [max(0, gᵢ(x))]²，
+   * μ → ∞ 时 P 的极小点收敛到原约束问题的最优点。每次外层迭代记录一个快照，
+   * 界面按索引回放；乘子用 λᵢ ≈ 2μ·max(0, gᵢ) 估计，KKT 残差取
+   * ‖∇f + Σ λᵢ∇gᵢ‖，它和约束违反量一起趋于 0 就是收敛的直接证据。
+   * ============================================================ */
+
+  var CONSTR_PRESETS = [
+    {
+      id: 'circle', name: '圆约束二次', fText: '(x-1)^2 + (y-1)^2',
+      f: function (x, y) { return (x - 1) * (x - 1) + (y - 1) * (y - 1); },
+      gs: [{
+        text: 'x^2 + y^2 - 1', label: 'g₁ = x² + y² − 1 ≤ 0',
+        g: function (x, y) { return x * x + y * y - 1; }
+      }],
+      x0: [1.6, 1.2], domain: { x: [-0.5, 2.1], y: [-0.5, 2.1] },
+      optimum: [Math.SQRT1_2, Math.SQRT1_2], optimumF: 3 - 2 * Math.SQRT2,
+      lambdas: [Math.SQRT2 - 1],
+      note: '无约束极小点 (1, 1) 落在单位圆外：约束把最优点拉到圆周上，最优点处 ∇f 与 ∇g 反向共线，乘子 λ = √2 − 1 ≈ 0.4142。'
+    },
+    {
+      id: 'linear', name: '线性约束（半平面）', fText: 'x^2 + y^2',
+      f: function (x, y) { return x * x + y * y; },
+      gs: [{
+        text: '2 - x - y', label: 'g₁ = 2 − x − y ≤ 0，即 x + y ≥ 2',
+        g: function (x, y) { return 2 - x - y; }
+      }],
+      x0: [0.2, 0.1], domain: { x: [-2.4, 3.2], y: [-2.4, 3.2] },
+      optimum: [1, 1], optimumF: 2, lambdas: [2],
+      note: '最优点是原点在直线 x + y = 2 上的投影 (1, 1)：此处 ∇f = (2, 2)，恰为 −∇g 的 2 倍，乘子 λ 就等于 2。'
+    },
+    {
+      id: 'corner', name: '双不等式（角点）', fText: '(x-1)^2 + (y-1)^2',
+      f: function (x, y) { return (x - 1) * (x - 1) + (y - 1) * (y - 1); },
+      gs: [
+        { text: 'x + 2*y - 2', label: 'g₁ = x + 2y − 2 ≤ 0', g: function (x, y) { return x + 2 * y - 2; } },
+        { text: '2*x + y - 2', label: 'g₂ = 2x + y − 2 ≤ 0', g: function (x, y) { return 2 * x + y - 2; } }
+      ],
+      x0: [1.3, 1.3], domain: { x: [-1.6, 2.4], y: [-1.6, 2.4] },
+      optimum: [2 / 3, 2 / 3], optimumF: 2 / 9, lambdas: [2 / 9, 2 / 9],
+      note: '两条约束在最优点同时取等号（角点），两个乘子都为正：这是约束优化与无约束问题最直观的差别，也是 KKT 条件的典型形态。'
+    }
+  ];
+
+  /** 外点罚函数 P(x, μ) = f(x) + μ·Σ max(0, gᵢ)² */
+  function penaltyAt(f, gs, mu, x, y) {
+    var p = f(x, y), i;
+    for (i = 0; i < gs.length; i++) {
+      var v = gs[i](x, y);
+      if (v > 0) p += mu * v * v;
+    }
+    return p;
+  }
+
+  /**
+   * 由 KKT 方程 ∇f + Σ λᵢ∇gᵢ = 0 反算乘子（未起作用的约束取 λᵢ = 0）。
+   * 内层精确收敛时它与罚函数法的估计 2μg 相等，但数值上稳定得多，
+   * 因此界面显示与 KKT 残差都用它。
+   */
+  function kktMultipliers(gf, ggs, gvals) {
+    var m = ggs.length, lam = [], active = [], i;
+    for (i = 0; i < m; i++) {
+      lam.push(0);
+      // 罚函数法的最优点常常略微落在可行域内（g 是很小的负数），
+      // 这些约束在 KKT 意义下仍算"起作用"，否则乘子会被误判为 0。
+      if (gvals[i] > -1e-5) active.push(i);
+    }
+    if (!active.length) return lam;
+
+    function proj(a) {
+      var gg = ggs[a][0] * ggs[a][0] + ggs[a][1] * ggs[a][1];
+      if (gg < 1e-20) return 0;
+      return Math.max(0, -(gf[0] * ggs[a][0] + gf[1] * ggs[a][1]) / gg);
+    }
+
+    if (active.length === 1) { lam[active[0]] = proj(active[0]); return lam; }
+
+    // 两条约束同时起作用：解 2×2 正规方程，出现负乘子时退回逐个投影
+    var a1 = active[0], a2 = active[1];
+    var d11 = ggs[a1][0] * ggs[a1][0] + ggs[a1][1] * ggs[a1][1];
+    var d12 = ggs[a1][0] * ggs[a2][0] + ggs[a1][1] * ggs[a2][1];
+    var d22 = ggs[a2][0] * ggs[a2][0] + ggs[a2][1] * ggs[a2][1];
+    var b1 = -(gf[0] * ggs[a1][0] + gf[1] * ggs[a1][1]);
+    var b2 = -(gf[0] * ggs[a2][0] + gf[1] * ggs[a2][1]);
+    var det = d11 * d22 - d12 * d12;
+    if (Math.abs(det) > 1e-14) {
+      var l1 = (b1 * d22 - b2 * d12) / det;
+      var l2 = (d11 * b2 - d12 * b1) / det;
+      if (l1 >= 0 && l2 >= 0) { lam[a1] = l1; lam[a2] = l2; return lam; }
+    }
+    // 非负最小二乘的边界解至多保留一个乘子，平行法向量不能重复抵消。
+    var p1 = proj(a1), p2 = proj(a2);
+    if (p1 * b1 >= p2 * b2) lam[a1] = p1;
+    else lam[a2] = p2;
+    return lam;
+  }
+
+  /**
+   * 检验任意一点的 KKT 条件。KKT 是最优性判据，与求解算法无关：
+   * 只用到该点的梯度、约束取值与由 KKT 方程反算的乘子，因此罚函数的结果、
+   * 其它算法给出的点、甚至用户随手输入的点都能用同一套判据检查。
+   * @param {Object} cfg {f, gs, x:[x,y], feasTol, statTol, complTol}
+   * @returns {{x,y,f,gvals,gradF,gradGs,lambda,rv,residual,compl,vmax,complMax,
+   *            active,feasible,statOk,dualOk,complOk,pass,fail}}
+   */
+  function kktCheck(cfg) {
+    var f = cfg.f;
+    if (typeof f !== 'function') throw new Error('缺少目标函数 f(x, y)');
+    var gs = cfg.gs || [];
+    if (!gs.length) throw new Error('至少需要一条约束 g(x, y) ≤ 0');
+    var pt = cfg.x || [0, 0];
+    var x = Number(pt[0]), y = Number(pt[1]);
+    if (!isFinite(x) || !isFinite(y)) throw new Error('检验点必须是有限数');
+    if (!isFinite(f(x, y))) throw new Error('该点处目标函数值不是有限数，请检查定义域');
+
+    var feasTol = cfg.feasTol === undefined ? 1e-6 : Number(cfg.feasTol);
+    var statTol = cfg.statTol === undefined ? 1e-2 : Number(cfg.statTol);
+    var complTol = cfg.complTol === undefined ? 1e-4 : Number(cfg.complTol);
+
+    var gvals = gs.map(function (g) { return g(x, y); });
+    var gradF = grad2(f, x, y);
+    var gradGs = gs.map(function (g) { return grad2(g, x, y); });
+    if (gs.length > 2) throw new Error('最多支持两条约束');
+    if (![feasTol, statTol, complTol].every(function (t) { return Number.isFinite(t) && t >= 0; }))
+      throw new Error('判定容差必须是有限的非负数');
+    if (!gvals.concat(gradF, ...gradGs).every(Number.isFinite))
+      throw new Error('检验点处的约束或梯度无定义，请检查函数定义域');
+    var lam = kktMultipliers(gradF, gradGs, gvals);
+
+    var rv = [gradF[0], gradF[1]], i;
+    for (i = 0; i < gs.length; i++) {
+      rv[0] += lam[i] * gradGs[i][0];
+      rv[1] += lam[i] * gradGs[i][1];
+    }
+    var residual = Math.sqrt(rv[0] * rv[0] + rv[1] * rv[1]);
+    var compl = lam.map(function (l, j) { return l * gvals[j]; });
+    var viol = gvals.map(function (v) { return Math.max(0, v); });
+    var vmax = 0, complMax = 0;
+    viol.forEach(function (v) { if (v > vmax) vmax = v; });
+    compl.forEach(function (v) { if (Math.abs(v) > complMax) complMax = Math.abs(v); });
+
+    var statOk = residual <= statTol;
+    var feasible = vmax <= feasTol;
+    var dualOk = lam.every(function (v) { return v >= 0; });
+    var complOk = complMax <= complTol;
+    var fail = [];
+    if (!statOk) fail.push('平稳性');
+    if (!feasible) fail.push('原始可行');
+    if (!dualOk) fail.push('对偶可行');
+    if (!complOk) fail.push('互补松弛');
+
+    return {
+      x: x, y: y, f: f(x, y), gvals: gvals, gradF: gradF, gradGs: gradGs,
+      lambda: lam, rv: rv, residual: residual, compl: compl, viol: viol,
+      vmax: vmax, complMax: complMax,
+      // 起作用约束：gᵢ ≥ 0（含罚函数法特有的“略微落在可行域内”）
+      active: gvals.map(function (v) { return v > -1e-5; }),
+      feasible: feasible, statOk: statOk, dualOk: dualOk, complOk: complOk,
+      pass: !fail.length, fail: fail
+    };
+  }
+
+  /**
+   * 外点罚函数求解器
+   * @param {Object} cfg {f, gs:[g|…], x0:[x,y], mu0, factor, maxOuter, vtol, ktol,
+   *                      innerIter, innerTol, innerSearch}
+   * @returns {{steps,iterations,x,f,mu,vmax,kkt,lambdas,status,innerTotal}}
+   */
+  function constrSolve(cfg) {
+    var f = cfg.f;
+    if (typeof f !== 'function') throw new Error('缺少目标函数 f(x, y)');
+    var gs = cfg.gs || [];
+    if (!gs.length) throw new Error('至少需要一条约束 g(x, y) ≤ 0');
+    if (gs.length > 2) throw new Error('本工作台最多支持两条约束');
+    gs.forEach(function (g) {
+      if (typeof g !== 'function') throw new Error('约束必须是函数 g(x, y)');
+    });
+
+    var mu0 = cfg.mu0 === undefined ? 1 : Number(cfg.mu0);
+    var factor = cfg.factor === undefined ? 10 : Number(cfg.factor);
+    var maxOuter = cfg.maxOuter === undefined ? 8 : cfg.maxOuter;
+    var vtol = cfg.vtol === undefined ? 1e-6 : Number(cfg.vtol);
+    var ktol = cfg.ktol === undefined ? 1e-3 : Number(cfg.ktol);
+    var innerIter = cfg.innerIter === undefined ? 150 : cfg.innerIter;
+    var innerTol = cfg.innerTol === undefined ? 1e-8 : Number(cfg.innerTol);
+    var innerSearch = cfg.innerSearch === 'exact' ? 'exact' : 'armijo';
+
+    if (!(mu0 > 0) || !isFinite(mu0)) throw new Error('初始罚因子 μ₀ 必须为正数');
+    if (!(factor > 1) || !isFinite(factor)) throw new Error('罚因子放大系数必须大于 1');
+    if (!Number.isSafeInteger(maxOuter) || maxOuter < 1 || maxOuter > 30) throw new Error('外层迭代上限请填写 1～30 的整数');
+    if (!(vtol > 0) || !isFinite(vtol)) throw new Error('约束容差必须为正数');
+    if (!(ktol > 0) || !isFinite(ktol)) throw new Error('KKT 容差必须为正数');
+    if (!(innerTol > 0) || !isFinite(innerTol)) throw new Error('内层梯度容差必须为正数');
+
+    var x0 = cfg.x0 || [0, 0];
+    var x = [Number(x0[0]), Number(x0[1])];
+    if (!isFinite(x[0]) || !isFinite(x[1])) throw new Error('初始点必须是有限数');
+    if (!isFinite(f(x[0], x[1]))) throw new Error('初始点处函数值不是有限数，请检查定义域');
+
+    /** 当前点的一份完整快照：罚函数值、违反量、乘子估计与平稳性残差 */
+    function snapshot(k, mu, pt, iters, innerStatus) {
+      var kc = kktCheck({ f: f, gs: gs, x: pt, feasTol: vtol });
+      return {
+        k: k, mu: mu, x: kc.x, y: kc.y, f: kc.f,
+        penalty: penaltyAt(f, gs, mu, kc.x, kc.y),
+        viol: kc.viol, vmax: kc.vmax,
+        lambda: kc.lambda,
+        lambdaPen: kc.viol.map(function (t) { return 2 * mu * t; }),
+        kkt: kc.residual,
+        innerIter: iters, innerStatus: innerStatus
+      };
+    }
+
+    var steps = [snapshot(0, mu0, x, 0, null)];
+    var k = 0, mu = mu0, status = 'running', innerTotal = 0;
+
+    while (k < maxOuter) {
+      var pen = (function (m) {
+        return function (px, py) { return penaltyAt(f, gs, m, px, py); };
+      })(mu);
+
+      var inner;
+      try {
+        inner = unc2dSolve({
+          method: 'bfgs', f: pen, x0: x, search: innerSearch,
+          tol: innerTol, maxIter: innerIter
+        });
+      } catch (e) { status = 'diverged'; break; }
+      innerTotal += inner.iterations;
+      x = [inner.x[0], inner.x[1]];
+      k++;
+      var snap = snapshot(k, mu, x, inner.iterations, inner.status);
+      steps.push(snap);
+
+      if (!isFinite(snap.f) || Math.abs(snap.x) > 1e10 || Math.abs(snap.y) > 1e10) { status = 'diverged'; break; }
+      if (snap.vmax <= vtol && snap.kkt <= Math.max(ktol, vtol)) { status = 'converged'; break; }
+      if (mu * factor > 1e12) break;   // 罚因子已到浮点精度的极限，继续放大只会丢精度
+      mu *= factor;
+    }
+
+    if (status === 'running') status = 'max_iter';
+    var last = steps[steps.length - 1];
+    return {
+      steps: steps, iterations: k, x: [last.x, last.y], f: last.f,
+      mu: last.mu, vmax: last.vmax, kkt: last.kkt, lambdas: last.lambda,
+      status: status, innerTotal: innerTotal, maxOuter: maxOuter
+    };
+  }
+
+  /* ============================================================
+   * 二之五、启发式算法：模拟退火与遗传算法（二维盒约束）
+   * 两者都不需要梯度，只在盒约束 x ∈ [a, b]、y ∈ [c, d] 内采样，
+   * 因此天然适合多峰、不可导的目标函数；代价是函数求值次数远多于梯度法。
+   * 随机数统一由 mulberry32 生成，固定种子即可完全复现。
+   * ============================================================ */
+
+  var HEUR_PRESETS = [
+    {
+      id: 'rastrigin', name: 'Rastrigin（多峰）',
+      text: '20 + x^2 + y^2 - 10*(cos(2*pi*x) + cos(2*pi*y))',
+      f: function (x, y) {
+        return 20 + x * x + y * y - 10 * (Math.cos(2 * Math.PI * x) + Math.cos(2 * Math.PI * y));
+      },
+      bounds: { x: [-4, 4], y: [-4, 4] }, optimum: [0, 0], optimumF: 0,
+      note: '大量等高的局部极小点像“陷阱”一样环绕全局最优点：梯度法会停在离起点最近的那个坑里，只有允许接受劣解的搜索才可能跳出去。'
+    },
+    {
+      id: 'himmel', name: 'Himmelblau（四峰）',
+      text: '(x^2+y-11)^2 + (x+y^2-7)^2',
+      f: function (x, y) { var a = x * x + y - 11, b = x + y * y - 7; return a * a + b * b; },
+      bounds: { x: [-5, 5], y: [-5, 5] }, optimum: [3, 2], optimumF: 0,
+      note: '四个局部极小点的函数值都是 0：换一个随机种子，结果可能收敛到不同的最优点，这正是启发式算法随机性的直接体现。'
+    },
+    {
+      id: 'bowl', name: '单峰二次（对照）',
+      text: 'x^2 + 4*y^2',
+      f: function (x, y) { return x * x + 4 * y * y; },
+      bounds: { x: [-3, 3], y: [-3, 3] }, optimum: [0, 0], optimumF: 0,
+      note: '单峰问题其实不需要启发式算法：这里作为对照，说明 SA / GA 在简单问题上要花掉几十倍的函数求值才能达到梯度法的精度。'
+    }
+  ];
+
+  /** Metropolis 准则：Δ ≤ 0 时必接受，否则以 exp(−Δ/T) 的概率接受 */
+  function metropolisAccept(delta, T) {
+    if (!isFinite(delta)) return 0;
+    if (delta <= 0) return 1;
+    if (!(T > 0)) return 0;
+    return Math.exp(-delta / T);
+  }
+
+  function checkBox(cfg, name) {
+    var b = cfg.bounds;
+    if (!b || !Array.isArray(b.x) || !Array.isArray(b.y) ||
+        !(b.x[1] > b.x[0]) || !(b.y[1] > b.y[0]) ||
+        !b.x.every(isFinite) || !b.y.every(isFinite)) {
+      throw new Error(name + '的搜索范围必须满足 xₘᵢₙ < xₘₐₓ、yₘᵢₙ < yₘₐₓ 且为有限数');
+    }
+    return b;
+  }
+
+  /**
+   * 模拟退火（连续型，高斯邻域）
+   * @param {Object} cfg {f, bounds:{x:[lo,hi],y:[lo,hi]}, T0, cooling, markov, Tmin, seed, x0}
+   * @returns {{steps,best,bestF,evaluations,levels,status,sigmas}}
+   */
+  function saSolve(cfg) {
+    var f = cfg.f;
+    if (typeof f !== 'function') throw new Error('缺少目标函数 f(x, y)');
+    var bounds = checkBox(cfg, '模拟退火');
+    var T0 = cfg.T0 === undefined ? 5 : Number(cfg.T0);
+    var cooling = cfg.cooling === undefined ? 0.9 : Number(cfg.cooling);
+    var markov = cfg.markov === undefined ? 40 : cfg.markov;
+    var Tmin = cfg.Tmin === undefined ? 1e-2 : Number(cfg.Tmin);
+    var seed = cfg.seed === undefined ? 1 : cfg.seed;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error('种子请填写 0～4294967295 的整数');
+    var maxLevels = cfg.maxLevels === undefined ? 400 : cfg.maxLevels;
+
+    if (!Number.isSafeInteger(maxLevels) || maxLevels < 1) throw new Error('温度层数须为正整数');
+    if (!(T0 > 0) || !isFinite(T0)) throw new Error('初始温度 T₀ 必须为正数');
+    if (!(cooling > 0 && cooling < 1)) throw new Error('降温系数必须在 (0, 1) 之间');
+    if (!Number.isSafeInteger(markov) || markov < 1 || markov > 500) throw new Error('每个温度的步数请填写 1～500 的整数');
+    if (!(Tmin > 0) || !(Tmin < T0)) throw new Error('终止温度必须为正数且小于初始温度');
+
+    var rnd = mulberry32(seed);
+    var span = [bounds.x[1] - bounds.x[0], bounds.y[1] - bounds.y[0]];
+    var sigma = cfg.sigma > 0 ? Number(cfg.sigma) : Math.min(span[0], span[1]) * 0.12;
+
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function gauss() {
+      var u = 1 - rnd(), v = rnd();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    var x = cfg.x0
+      ? [Number(cfg.x0[0]), Number(cfg.x0[1])]
+      : [bounds.x[0] + rnd() * span[0], bounds.y[0] + rnd() * span[1]];
+    x = [clamp(x[0], bounds.x[0], bounds.x[1]), clamp(x[1], bounds.y[0], bounds.y[1])];
+    var fx = f(x[0], x[1]);
+    if (!isFinite(fx)) throw new Error('初始点处函数值不是有限数');
+
+    var best = [x[0], x[1]], bestF = fx, evals = 1, level = 0;
+    var steps = [{
+      level: 0, T: T0, x: x[0], y: x[1], f: fx, bestF: bestF,
+      best: best.slice(), acceptRate: null, points: [[x[0], x[1]]]
+    }];
+
+    while (level < maxLevels) {
+      var T = T0 * Math.pow(cooling, level);
+      if (T < Tmin) break;
+      level++;
+      var accepted = 0, points = [];
+      for (var s = 0; s < markov; s++) {
+        var cand = [
+          clamp(x[0] + sigma * gauss(), bounds.x[0], bounds.x[1]),
+          clamp(x[1] + sigma * gauss(), bounds.y[0], bounds.y[1])
+        ];
+        var fc = f(cand[0], cand[1]);
+        evals++;
+        if (!isFinite(fc)) continue;
+        var d = fc - fx;
+        if (metropolisAccept(d, T) > rnd()) {
+          x = cand; fx = fc; accepted++;
+          points.push([cand[0], cand[1]]);
+          if (fc < bestF) { bestF = fc; best = [cand[0], cand[1]]; }
+        }
+      }
+      steps.push({
+        level: level, T: T, x: x[0], y: x[1], f: fx, bestF: bestF,
+        best: best.slice(), acceptRate: accepted / markov, points: points
+      });
+    }
+
+    return {
+      steps: steps, best: best, bestF: bestF, evaluations: evals,
+      levels: level, sigma: sigma, seed: seed,
+      status: level < maxLevels ? 'converged' : 'max_iter'
+    };
+  }
+
+  /**
+   * 遗传算法（实数编码：锦标赛选择 + 算术交叉 + 高斯变异 + 精英保留）
+   * @param {Object} cfg {f, bounds, popSize, generations, pc, pm, tournament, seed, mutateScale}
+   * @returns {{steps,best,bestF,evaluations,generations,popSize,status}}
+   */
+  function gaSolve(cfg) {
+    var f = cfg.f;
+    if (typeof f !== 'function') throw new Error('缺少目标函数 f(x, y)');
+    var bounds = checkBox(cfg, '遗传算法');
+    var popSize = cfg.popSize === undefined ? 40 : cfg.popSize;
+    var generations = cfg.generations === undefined ? 60 : cfg.generations;
+    var pc = cfg.pc === undefined ? 0.9 : Number(cfg.pc);
+    var pm = cfg.pm === undefined ? 0.2 : Number(cfg.pm);
+    var tour = cfg.tournament === undefined ? 3 : cfg.tournament;
+    var seed = cfg.seed === undefined ? 1 : cfg.seed;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error('种子请填写 0～4294967295 的整数');
+    var mutScale = cfg.mutateScale > 0 ? Number(cfg.mutateScale) : 0.08;
+
+    if (!Number.isSafeInteger(popSize) || popSize < 4 || popSize > 200) throw new Error('种群规模请填写 4～200 的整数');
+    if (!Number.isSafeInteger(generations) || generations < 1 || generations > 300) throw new Error('进化代数请填写 1～300 的整数');
+    if (!(pc >= 0 && pc <= 1)) throw new Error('交叉概率必须在 [0, 1] 内');
+    if (!(pm >= 0 && pm <= 1)) throw new Error('变异概率必须在 [0, 1] 内');
+    if (!Number.isSafeInteger(tour) || tour < 2 || tour > popSize) throw new Error('锦标赛规模请填写 2～种群规模 的整数');
+
+    var rnd = mulberry32(seed);
+    var span = [bounds.x[1] - bounds.x[0], bounds.y[1] - bounds.y[0]];
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function gauss() {
+      var u = 1 - rnd(), v = rnd();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+    function makeInd(p) {
+      var value = f(p[0], p[1]);
+      if (!Number.isFinite(value)) throw new Error('采样点处函数值无效，请检查搜索范围与定义域');
+      return { p: [p[0], p[1]], f: value };
+    }
+    function tournament(pop) {
+      var bidx = Math.floor(rnd() * pop.length);
+      for (var i = 1; i < tour; i++) {
+        var j = Math.floor(rnd() * pop.length);
+        if (pop[j].f < pop[bidx].f) bidx = j;
+      }
+      return pop[bidx];
+    }
+
+    var pop = [], i, evals = 0;
+    for (i = 0; i < popSize; i++) {
+      pop.push(makeInd([bounds.x[0] + rnd() * span[0], bounds.y[0] + rnd() * span[1]]));
+      evals++;
+    }
+    if (!pop.every(function (ind) { return isFinite(ind.f); })) throw new Error('初始种群中存在非有限的函数值，请检查搜索范围');
+
+    var best = pop[0].p.slice(), bestF = pop[0].f;
+    var steps = [], gen;
+
+    for (gen = 0; gen <= generations; gen++) {
+      // 记录本代状态：最优、平均、多样性（个体坐标的离散程度）与全部个体位置
+      var mean = 0, bestIdx = 0;
+      for (i = 0; i < popSize; i++) {
+        mean += pop[i].f;
+        if (pop[i].f < pop[bestIdx].f) bestIdx = i;
+      }
+      mean /= popSize;
+      if (pop[bestIdx].f < bestF || gen === 0) { bestF = pop[bestIdx].f; best = pop[bestIdx].p.slice(); }
+      var cx = 0, cy = 0;
+      for (i = 0; i < popSize; i++) { cx += pop[i].p[0]; cy += pop[i].p[1]; }
+      cx /= popSize; cy /= popSize;
+      var div = 0;
+      for (i = 0; i < popSize; i++) {
+        div += (pop[i].p[0] - cx) * (pop[i].p[0] - cx) + (pop[i].p[1] - cy) * (pop[i].p[1] - cy);
+      }
+      div = Math.sqrt(div / popSize);
+
+      steps.push({
+        gen: gen, best: best.slice(), bestF: bestF, meanF: mean, diversity: div,
+        points: pop.map(function (ind) { return [ind.p[0], ind.p[1]]; })
+      });
+      if (gen === generations) break;
+
+      var next = [makeInd(best.slice())];   // 精英保留：最优个体直接进入下一代，保证最优值单调不增
+      evals++;
+      while (next.length < popSize) {
+        var p1 = tournament(pop), p2 = tournament(pop);
+        var child = [p1.p[0], p1.p[1]];
+        if (rnd() < pc) {
+          var a = rnd();
+          child[0] = a * p1.p[0] + (1 - a) * p2.p[0];
+          child[1] = a * p1.p[1] + (1 - a) * p2.p[1];
+        }
+        for (var d = 0; d < 2; d++) {
+          if (rnd() < pm) {
+            child[d] += gauss() * mutScale * span[d];
+          }
+        }
+        next.push(makeInd([
+          clamp(child[0], bounds.x[0], bounds.x[1]),
+          clamp(child[1], bounds.y[0], bounds.y[1])
+        ]));
+        evals++;
+      }
+      pop = next;
+    }
+
+    return {
+      steps: steps, best: best, bestF: bestF, evaluations: evals,
+      generations: generations, popSize: popSize, seed: seed,
+      status: 'max_iter'
+    };
   }
 
   /* ============================================================
@@ -1013,6 +1778,20 @@
   var API = {
     rangeSearch: rangeSearch,
     pointSearch: pointSearch,
+    unc2dSolve: unc2dSolve,
+    UNC2D_PRESETS: UNC2D_PRESETS,
+    UNC2D_METHODS: UNC2D_METHODS,
+    constrSolve: constrSolve,
+    kktCheck: kktCheck,
+    CONSTR_PRESETS: CONSTR_PRESETS,
+    saSolve: saSolve,
+    gaSolve: gaSolve,
+    HEUR_PRESETS: HEUR_PRESETS,
+    metropolisAccept: metropolisAccept,
+    grad2: grad2,
+    hess2: hess2,
+    armijo2: armijo2,
+    exactLine2: exactLine2,
     lpSolve: lpSolve,
     feasibleRegion2D: feasibleRegion2D,
     smo: smo,

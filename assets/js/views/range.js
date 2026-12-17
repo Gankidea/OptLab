@@ -1,5 +1,5 @@
 /* ============================================================
- * 视图：一维搜索 · 区间收缩法（黄金分割 / 斐波那契 / 二分）
+ * 视图：一维搜索 · 区间消去法（黄金分割 / 斐波那契 / 二分）
  * ============================================================ */
 (function (root) {
   'use strict';
@@ -30,7 +30,7 @@
   function shell() {
     return '<div class="container page">' +
       '<div class="crumbs"><a href="#/home">首页</a> / <a href="#/courses">课程中心</a> / 一维搜索</div>' +
-      '<div class="lab-head"><div><h1>区间收缩法 <span class="badge brand">一维搜索</span></h1>' +
+      '<div class="lab-head"><div><h1>区间消去法 <span class="badge brand">一维搜索</span></h1>' +
       '<p class="lab-desc">黄金分割法和斐波那契法比较两处函数值，二分法判断中点导数的符号。观察每一步保留了哪一段。</p></div>' +
       '<div class="lab-actions">' +
       '<a class="btn btn-teal btn-sm" href="#/lab/range/intro"><svg><use href="#i-book"/></svg>原理</a>' +
@@ -99,7 +99,7 @@
       '<section class="lab-main" id="labMain">' +
       '<div class="stale-bar hidden" id="staleBar"><b>参数未应用：</b>下方仍是上一次有效求解的结果，请点击「应用参数」更新。</div>' +
       '<div class="panel viz-wrap"><div class="panel-head">' +
-      '<div class="panel-title"><span class="mark"></span>区间收缩过程</div>' +
+      '<div class="panel-title"><span class="mark"></span>区间消去过程</div>' +
       '<span class="panel-sub" id="stepCaption">初始状态</span></div>' +
       '<div id="viz" class="chart-box"></div>' +
       '<div class="viz-legend">' +
@@ -224,7 +224,7 @@
     var W = 840, H = 360;
     var m = { l: 56, r: 24, t: 22, b: 64 };
     var svg = root.OptLab.chart.svgIn(document.getElementById('viz'), W, H,
-      '区间收缩过程图：当前区间 [' + U.fmt(st.a, 5) + ', ' + U.fmt(st.b, 5) + ']，长度 ' + U.fmt(st.len, 6));
+      '区间消去过程图：当前区间 [' + U.fmt(st.a, 5) + ', ' + U.fmt(st.b, 5) + ']，长度 ' + U.fmt(st.len, 6));
     if (!svg) return;
 
     var f = state.f;
@@ -523,7 +523,7 @@
     var r = state.result;
     var rec = root.OptLab.store.addRecord({
       title: METHOD_NAME[state.method] + ' · ' + state.fExpr,
-      lab: 'range', labName: '一维搜索 · 区间收缩', method: METHOD_NAME[state.method],
+      lab: 'range', labName: '一维搜索 · 区间消去法', method: METHOD_NAME[state.method],
       params: { f: state.fExpr, a: state.a, b: state.b, eps: state.eps },
       metrics: { status: r.status, xStar: r.x, fStar: r.fx, iterations: r.iterations, finalLength: r.length, ratio: r.length / (state.b - state.a) },
       summary: summaryText(),
@@ -653,7 +653,7 @@
     bind();
     updateMethodNote();
     apply();
-    root.OptLab.assistant.setContext('range', '一维搜索 · 区间收缩法', paramsSummary);
+    root.OptLab.assistant.setContext('range', '一维搜索 · 区间消去法', paramsSummary);
   }
 
   root.OptLab = root.OptLab || {};

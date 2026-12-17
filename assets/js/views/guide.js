@@ -71,7 +71,7 @@
       '<div class="panel mt-2" style="padding:14px">' + layoutSvg() + '</div>' +
       '<div class="split-2 even mt-2">' +
       '<div class="note-inline"><b>① 参数区</b><br>所有可调项集中于此。让 AI 助教"指给你看"时，对应控件会高亮闪烁。</div>' +
-      '<div class="note-inline"><b>② 可视化区</b><br>函数曲线、可行域、决策边界。区间收缩主图与各折线图悬停可查看数值；核技巧三维视图可拖动旋转、滚轮缩放。</div>' +
+      '<div class="note-inline"><b>② 可视化区</b><br>函数曲线、可行域、决策边界。区间消去主图与各折线图悬停可查看数值；核技巧三维视图可拖动旋转、滚轮缩放。</div>' +
       '<div class="note-inline"><b>③ 迭代表</b><br>每行对应一次迭代，点击任意行可跳转到该状态。</div>' +
       '<div class="note-inline"><b>④ AI 助教</b><br>即顶栏右侧的按钮，点开后以抽屉形式出现，可提问原理，也可让它高亮控件位置。</div>' +
       '</div></div>' +
@@ -80,8 +80,11 @@
       '<h2>各实验的操作要点</h2>' +
       '<div class="table-wrap mt-2" style="max-height:none"><table class="data-table">' +
       '<thead><tr><th style="text-align:left">实验</th><th style="text-align:left">建议先做什么</th><th style="text-align:left">重点观察</th></tr></thead><tbody>' +
-      '<tr><td class="txt"><b>区间收缩法</b></td><td class="txt">先读原理页；保持默认的 (x−2)²+1 与 [0,5]，精度取 1e−4，点「播放」</td><td class="txt">区间每一步缩短为原来的 0.618；迭代次数与 ε 的对数关系；函数非单峰时结果区的提示</td></tr>' +
-      '<tr><td class="txt"><b>点搜索法</b></td><td class="txt">先把学习率设为 0.2 观察收敛，再改成 1.2 看震荡</td><td class="txt">梯度下降的振荡、牛顿法的一步到位、割线法的折中</td></tr>' +
+      '<tr><td class="txt"><b>区间消去法</b></td><td class="txt">先读原理页；保持默认的 (x−2)²+1 与 [0,5]，精度取 1e−4，点「播放」</td><td class="txt">区间每一步缩短为原来的 0.618；迭代次数与 ε 的对数关系；函数非单峰时结果区的提示</td></tr>' +
+      '<tr><td class="txt"><b>导数法</b></td><td class="txt">先把学习率设为 0.2 观察收敛，再改成 1.2 看震荡</td><td class="txt">梯度下降的振荡、牛顿法的一步到位、割线法的折中</td></tr>' +
+      '<tr><td class="txt"><b>多维无约束优化</b></td><td class="txt">用相同起点比较最速下降和共轭梯度</td><td class="txt">等高线上的路径和梯度范数</td></tr>' +
+      '<tr><td class="txt"><b>约束优化</b></td><td class="txt">先运行圆约束算例，再检验已知最优点</td><td class="txt">违反量、乘子和四条 KKT 条件</td></tr>' +
+      '<tr><td class="txt"><b>启发式算法</b></td><td class="txt">固定种子，分别运行模拟退火和遗传算法</td><td class="txt">按求值次数比较两法的历史最优值</td></tr>' +
       '<tr><td class="txt"><b>单纯形法</b></td><td class="txt">用默认的三个 ≤ 约束求解，再切到两阶段示例</td><td class="txt">检验数的符号、θ 比值、主元位置与可行域顶点的对应</td></tr>' +
       '<tr><td class="txt"><b>SMO</b></td><td class="txt">默认线性可分数据训练完成后，把 C 改为 0.1 / 10 对比（改动即时重训）；也可上传自己的 CSV</td><td class="txt">支持向量被圈出、边界随乘子更新移动、核函数改变边界形状；未收敛时的提示</td></tr>' +
       '<tr><td class="txt"><b>神经网络</b></td><td class="txt">保持四种优化器同时训练，比较损失曲线</td><td class="txt">比较不同优化器的初期下降速度和最终损失</td></tr>' +
@@ -142,12 +145,44 @@
       '<div class="flex-between wrap gap-10">' +
       '<div><div class="crumbs"><a href="#/home">首页</a> / 自检测试</div>' +
       '<h1>算法自检测试</h1>' +
-      '<p class="muted" style="margin-top:6px;font-size:13px">对表达式解析、四类算法与可复现性进行断言检查。</p></div>' +
+      '<p class="muted" style="margin-top:6px;font-size:13px">对表达式解析、四类算法与可复现性进行断言检查。构建 <span class="mono">' +
+      U.esc(root.OPTLAB_BUILD || '未标注') + '</span></p></div>' +
       '<button class="btn btn-primary" id="rerun"><svg><use href="#i-reset"/></svg>重新运行</button></div>' +
       '<div id="testSummary" class="mt-2"></div>' +
       '<div id="testBody" class="mt-2"></div>' +
       '<div class="note-inline mt-2">同一套用例也可在命令行执行：<code>node tests/run-tests.js</code>，便于持续集成。</div>' +
       '</div>';
+
+    // 自检页依赖的关键接口：缺少任何一个都说明有脚本被缓存成了旧版本
+    var REQUIRED = ['constrSolve', 'kktCheck', 'saSolve', 'gaSolve', 'metropolisAccept'];
+
+    function staleBanner() {
+      var algo = root.OptLab.algo || {};
+      var missing = REQUIRED.filter(function (k) { return typeof algo[k] !== 'function'; });
+      if (!missing.length) return '';
+      return '<div class="note-inline" style="margin-bottom:12px;border-color:#e3b4a8;background:#fdf1ed;color:#9a3412">' +
+        '<b>脚本版本不一致：</b>当前页面缺少 <code>' + missing.join('</code>、<code>') + '</code>，' +
+        '说明有 JS 文件被浏览器缓存成了旧版本，下面的失败项多半由此而来。' +
+        '请按 <b>Ctrl+F5</b> 强制刷新后重新运行（本地打开时也可在地址后加 <code>?v=</code> 再回车）。</div>';
+    }
+
+    function copyText(t) {
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = t;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        ui.toast(ok ? '失败清单已复制' : '复制失败，请手动截图', ok ? 'ok' : 'err');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t).then(function () { ui.toast('失败清单已复制', 'ok'); }, fallback);
+      } else fallback();
+    }
 
     function runAll() {
       var body = document.getElementById('testBody');
@@ -156,17 +191,26 @@
       body.innerHTML = '';
       setTimeout(function () {
         var results = root.OptLab.testSuite.run({ expr: root.OptLab.expr, algo: root.OptLab.algo, util: root.OptLab.util });
-        var pass = results.filter(function (r) { return r.pass; }).length;
+        var fails = results.filter(function (r) { return !r.pass; });
+        var pass = results.length - fails.length;
         var total = results.length;
         var ms = results.reduce(function (s, r) { return s + r.ms; }, 0);
-        sum.innerHTML = '<div class="panel" style="display:flex;gap:22px;align-items:center;flex-wrap:wrap">' +
+        sum.innerHTML = staleBanner() +
+          '<div class="panel" style="display:flex;gap:22px;align-items:center;flex-wrap:wrap">' +
           '<div><div class="kpi-label">通过</div><div class="kpi-value" style="color:' + (pass === total ? 'var(--ok)' : 'var(--danger)') + '">' + pass + ' / ' + total + '</div></div>' +
           '<div style="flex:1;min-width:200px">' +
           '<div style="height:8px;border-radius:99px;background:var(--paper-2);overflow:hidden">' +
           '<div style="height:100%;width:' + (pass / total * 100) + '%;background:' + (pass === total ? 'var(--ok)' : 'var(--danger)') + '"></div></div>' +
           '<div class="tiny muted" style="margin-top:6px">总耗时 ' + ms.toFixed(1) + ' ms　' +
-          (pass === total ? '全部用例通过，算法实现与理论预期一致。' : '存在失败用例，请查看下表定位问题。') + '</div></div>' +
+          (pass === total ? '全部用例通过，算法实现与理论预期一致。' : '存在 ' + fails.length + ' 条失败用例，请查看下表定位问题。') + '</div></div>' +
+          (fails.length ? '<button class="btn btn-ghost btn-xs" id="copyFails">复制失败清单</button>' : '') +
           '<span class="badge ' + (pass === total ? 'ok' : 'bad') + '">' + (pass === total ? 'PASS' : 'FAIL') + '</span></div>';
+
+        var cf = document.getElementById('copyFails');
+        if (cf) cf.addEventListener('click', function () {
+          copyText(fails.map(function (r) { return r.group + ' | ' + r.name + ' | ' + (r.detail || ''); }).join('\n'));
+        });
+
 
         var groups = {};
         results.forEach(function (r) { (groups[r.group] = groups[r.group] || []).push(r); });

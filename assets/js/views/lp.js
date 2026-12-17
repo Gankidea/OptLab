@@ -59,7 +59,7 @@
   function shell() {
     return '<div class="container page">' +
       '<div class="crumbs"><a href="#/home">首页</a> / <a href="#/courses">课程中心</a> / 线性规划</div>' +
-      '<div class="lab-head"><div><h1>线性规划求解 <span class="badge" style="background:rgba(109,40,217,.1);color:#6d28d9">线性规划</span></h1>' +
+      '<div class="lab-head"><div><h1>单纯形法与两阶段法 <span class="badge" style="background:rgba(109,40,217,.1);color:#6d28d9">线性规划</span></h1>' +
       '<p class="lab-desc">所有变量默认满足 x<sub>j</sub> ≥ 0。系统自动完成标准化（松弛 / 剩余 / 人工变量），逐步展示单纯形表的入基、出基与主元消去。</p></div>' +
       '<div class="lab-actions">' +
       '<a class="btn btn-teal btn-sm" href="#/lab/lp/intro"><svg><use href="#i-book"/></svg>原理</a>' +

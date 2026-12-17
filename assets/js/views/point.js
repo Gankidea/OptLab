@@ -1,5 +1,5 @@
 /* ============================================================
- * 视图：一维搜索 · 点搜索法（梯度下降 / 牛顿 / 割线）
+ * 视图：一维搜索 · 导数法（梯度下降 / 牛顿 / 割线）
  * ============================================================ */
 (function (root) {
   'use strict';
@@ -23,7 +23,7 @@
   function shell() {
     return '<div class="container page">' +
       '<div class="crumbs"><a href="#/home">首页</a> / <a href="#/courses">课程中心</a> / 一维搜索</div>' +
-      '<div class="lab-head"><div><h1>点搜索法 <span class="badge teal">一维搜索</span></h1>' +
+      '<div class="lab-head"><div><h1>导数法 <span class="badge teal">一维搜索</span></h1>' +
       '<p class="lab-desc">从一个初始点出发，沿"下降方向"移动到下一个点。三种方法的区别在于：方向用一阶导、二阶导，还是用差商近似二阶导。</p></div>' +
       '<div class="lab-actions">' +
       '<a class="btn btn-teal btn-sm" href="#/lab/point/intro"><svg><use href="#i-book"/></svg>原理</a>' +
@@ -442,7 +442,7 @@
     var r = state.result;
     var rec = root.OptLab.store.addRecord({
       title: NAME[state.method] + ' · ' + state.fExpr,
-      lab: 'point', labName: '一维搜索 · 点搜索', method: NAME[state.method],
+      lab: 'point', labName: '一维搜索 · 导数法', method: NAME[state.method],
       params: Object.assign({ f: state.fExpr, x0: state.x0, tol: state.tol, maxIter: state.maxIter },
         state.method === 'gd' ? { alpha: state.alpha } : state.method === 'secant' ? { xPrev: state.xPrev } : {}),
       metrics: { xStar: r.x, fStar: r.fx, grad: r.g, iterations: r.iterations, status: r.status },
@@ -466,9 +466,9 @@
     document.getElementById('alphaWrap').style.display = state.method === 'gd' ? '' : 'none';
     document.getElementById('prevWrap').style.display = state.method === 'secant' ? '' : 'none';
     document.getElementById('methodNote').textContent = {
-      gd: '一阶方法：只需梯度，步长固定，最稳健但收敛慢。',
-      newton: '二阶方法：用曲率信息直接跳到二次近似的最小点。',
-      secant: '拟牛顿思想：用两点梯度差商代替二阶导数。'
+      gd: '一阶方法：只需梯度，实现最简单；步长过大会发散，过小则收敛慢。',
+      newton: '二阶方法：用曲率信息直接跳到二次近似的最小点（要求 f″ > 0）。',
+      secant: '一维拟牛顿法：用两点梯度差商近似二阶导数，需要两个初始点。'
     }[state.method];
   }
 
@@ -555,7 +555,7 @@
       b.classList.toggle('active', b.dataset.value === state.method);
     });
     bind(); toggleFields(); apply();
-    root.OptLab.assistant.setContext('point', '一维搜索 · 点搜索法', paramsSummary);
+    root.OptLab.assistant.setContext('point', '一维搜索 · 导数法', paramsSummary);
   }
 
   root.OptLab = root.OptLab || {};

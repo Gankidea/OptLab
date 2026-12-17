@@ -15,7 +15,8 @@
     sin: { name: '正弦曲线 sin(x)', f: function (x) { return Math.sin(x); }, range: [-3.2, 3.2] },
     damp: { name: '衰减振荡 e^(−x²/6)·sin(2x)', f: function (x) { return Math.exp(-x * x / 6) * Math.sin(2 * x); }, range: [-3.2, 3.2] },
     abs: { name: '绝对值 |x| − 1', f: function (x) { return Math.abs(x) - 1; }, range: [-3, 3] },
-    step: { name: '阶跃 tanh(4x)', f: function (x) { return Math.tanh(4 * x); }, range: [-3, 3] }
+    step: { name: '阶跃 tanh(4x)', f: function (x) { return Math.tanh(4 * x); }, range: [-3, 3] },
+    custom: { name: '自定义曲线（在下方输入）', f: null, range: [-3.2, 3.2] }
   };
 
   var NET_PRESETS = {
@@ -27,17 +28,32 @@
   var S = {
     preset: 'sin', net: 'mid', act: 'tanh', optimizer: 'adam', compare: true,
     lr: 0.03, epochs: 500, sched: 'cosine', loss: 'mse',
-    data: [], models: {}, model: null, frame: 0, playing: false, timer: null, trainTimer: null, seed: 42
+    data: [], models: {}, model: null, frame: 0, playing: false, timer: null, trainTimer: null, seed: 42,
+    expr: 'sin(x) + 0.3*sin(3*x)', targetFn: null
   };
 
   function buildData() {
     var p = PRESETS[S.preset];
+    var fn = p.f;
+    if (!fn) {
+      // 自定义曲线：表达式只用变量 x，编译失败或采样点无定义时明确报错
+      var g = root.OptLab.expr.compile(S.expr);
+      fn = function (x) { return g({ x: x }); };
+    }
+    S.targetFn = fn;
     var arr = [];
     for (var i = 0; i < 48; i++) {
       var x = p.range[0] + (p.range[1] - p.range[0]) * i / 47;
-      arr.push({ x: x, y: p.f(x) });
+      var y = fn(x);
+      if (!Number.isFinite(y)) throw new Error('采样点 x = ' + U.fmt(x, 4) + ' 处无有限函数值，请检查定义域');
+      arr.push({ x: x, y: y });
     }
     return arr;
+  }
+
+  /** 目标曲线的可读名称：自定义时带上表达式，便于记录与笔记追溯 */
+  function targetName() {
+    return S.preset === 'custom' ? '自定义曲线 y = ' + S.expr : PRESETS[S.preset].name;
   }
 
   function shell() {
@@ -59,6 +75,10 @@
       ui.field('目标曲线', '<select class="select" id="preset">' + Object.keys(PRESETS).map(function (k) {
         return '<option value="' + k + '"' + (k === S.preset ? ' selected' : '') + '>' + PRESETS[k].name + '</option>';
       }).join('') + '</select>') +
+      '<div id="customWrap" style="display:' + (S.preset === 'custom' ? '' : 'none') + ';margin-top:8px">' +
+      ui.field('y(x)', '<input class="input mono" id="customExpr" data-help="nn-expr" value="' + U.esc(S.expr) + '" spellcheck="false">') +
+      '<p class="tiny muted" style="margin:4px 0 0">变量用 <code>x</code>，支持 sin/cos/exp/sqrt 等；改完点「开始训练」。</p>' +
+      '</div>' +
       '<button class="btn btn-ghost btn-xs" id="btnResample">加噪（固定种子）</button></div>' +
 
       '<div class="ctrl-section"><div class="ctrl-section-title">网络结构</div>' +
@@ -171,7 +191,12 @@
     }
     invalidate('训练中，请稍候…', true);
     S.lr = lr; S.epochs = ep;
-    S.data = buildData();
+    try {
+      S.data = buildData();
+    } catch (e) {
+      invalidate('目标曲线无法计算：' + e.message);
+      return;
+    }
     if (S.noise) {
       var r = A.mulberry32(9);
       S.data = S.data.map(function (d) { return { x: d.x, y: d.y + (r() - 0.5) * 0.12 }; });
@@ -254,6 +279,7 @@
     if (!svg) return;
     var p = PRESETS[S.preset];
     var lo = p.range[0] - 0.3, hi = p.range[1] + 0.3;
+    var trueFn = S.targetFn || p.f;
     var ys0 = S.data.map(function (d) { return d.y; });
     var ymin = Math.min.apply(null, ys0), ymax = Math.max.apply(null, ys0);
     var pad = (ymax - ymin) * 0.18 + 0.1;
@@ -273,7 +299,7 @@
     var truth = [];
     for (var i = 0; i <= 220; i++) {
       var x = lo + (hi - lo) * i / 220;
-      truth.push([x, p.f(x)]);
+      truth.push([x, trueFn(x)]);
     }
     svg.append('path').datum(truth)
       .attr('d', d3.line().x(function (d) { return xs(d[0]); }).y(function (d) { return ys(d[1]); }))
@@ -373,7 +399,7 @@
     var m = S.model;
     var net = NET_PRESETS[S.net];
     return [
-      '目标函数：' + PRESETS[S.preset].name,
+      '目标函数：' + targetName(),
       '网络结构：' + net.name + '，激活函数 ' + S.act,
       '优化器：' + OPT_NAME[m.optimizer] + '，学习率 η = ' + S.lr + '，调度：' + S.sched,
       '训练轮数：' + S.epochs + '，批大小：全批量（48 个样本）',
@@ -389,9 +415,9 @@
     if (!ui.requireLogin('保存记录')) return null;
     var m = S.model;
     var rec = root.OptLab.store.addRecord({
-      title: '神经网络 · ' + PRESETS[S.preset].name,
+      title: '神经网络 · ' + targetName(),
       lab: 'nn', labName: '神经网络优化', method: OPT_NAME[m.optimizer],
-      params: { preset: S.preset, layers: m.layers, act: S.act, optimizer: m.optimizer, lr: S.lr, epochs: S.epochs, sched: S.sched, noise: S.noise, seed: S.seed },
+      params: { preset: S.preset, f: S.preset === 'custom' ? S.expr : null, layers: m.layers, act: S.act, optimizer: m.optimizer, lr: S.lr, epochs: S.epochs, sched: S.sched, noise: S.noise, seed: S.seed },
       metrics: {
         finalLoss: m.finalLoss, params: (function () {
           var n = 0;
@@ -410,7 +436,7 @@
 
   function paramsSummary() {
     if (!S.model) return { '状态': document.getElementById('trainHint').textContent };
-    return { '目标曲线': PRESETS[S.preset].name, '网络': NET_PRESETS[S.net].name, '激活函数': S.act, '学习率 η': S.lr, '调度': S.sched, '训练轮数': S.epochs, '加噪': S.noise ? '是' : '否' };
+    return { '目标曲线': targetName(), '网络': NET_PRESETS[S.net].name, '激活函数': S.act, '学习率 η': S.lr, '调度': S.sched, '训练轮数': S.epochs, '加噪': S.noise ? '是' : '否' };
   }
 
   function bind() {
@@ -434,7 +460,19 @@
       });
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') train(); });
     });
-    document.getElementById('preset').addEventListener('change', function () { S.preset = this.value; train(); });
+    document.getElementById('preset').addEventListener('change', function () {
+      S.preset = this.value;
+      document.getElementById('customWrap').style.display = S.preset === 'custom' ? '' : 'none';
+      if (S.preset === 'custom') document.getElementById('customExpr').focus();
+      train();
+    });
+    document.getElementById('customExpr').addEventListener('input', function () {
+      S.expr = this.value;
+      invalidate('目标曲线已更改，请按回车或点击「开始训练」。');
+    });
+    document.getElementById('customExpr').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') train();
+    });
     document.getElementById('btnResample').addEventListener('click', function () {
       S.noise = !S.noise;
       this.textContent = S.noise ? '去噪（恢复原始曲线）' : '加噪（固定种子）';
@@ -476,6 +514,7 @@
       S.preset = 'sin'; S.net = 'mid'; S.act = 'tanh'; S.optimizer = 'adam';
       S.compare = true; S.lr = 0.03; S.epochs = 500; S.sched = 'cosine'; S.noise = false;
       document.getElementById('preset').value = 'sin';
+      document.getElementById('customWrap').style.display = 'none';
       document.getElementById('netSel').value = 'mid';
       document.getElementById('actSel').value = 'tanh';
       document.getElementById('optSel').value = 'adam';

@@ -94,7 +94,7 @@
   function shell() {
     return '<div class="container page">' +
       '<div class="crumbs"><a href="#/home">首页</a> / <a href="#/courses">课程中心</a> / 支持向量机</div>' +
-      '<div class="lab-head"><div><h1>支持向量机与 SMO <span class="badge" style="background:rgba(29,78,216,.1);color:#1d4ed8">有约束优化</span></h1>' +
+      '<div class="lab-head"><div><h1>支持向量机与 SMO <span class="badge" style="background:rgba(29,78,216,.1);color:#1d4ed8">约束优化 · 二次规划</span></h1>' +
       '<p class="lab-desc">训练一个最大间隔分类器：SMO 每次只优化一对拉格朗日乘子，最终只有支持向量（α &gt; 0）决定超平面。</p></div>' +
       '<div class="lab-actions">' +
       '<a class="btn btn-teal btn-sm" href="#/lab/svm/intro"><svg><use href="#i-book"/></svg>原理</a>' +

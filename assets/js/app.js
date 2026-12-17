@@ -22,7 +22,8 @@
 
   /* ---------------- 路由 ---------------- */
   var LAB_TITLE = {
-    range: '区间收缩法', point: '点搜索法', lp: '线性规划求解', svm: '支持向量机与 SMO',
+    range: '区间消去法', point: '导数法', unc2d: '多维无约束优化', constr: '约束优化 · 罚函数与 KKT',
+    lp: '线性规划 · 单纯形法与两阶段法', svm: '支持向量机与 SMO', heur: '启发式算法 · 模拟退火与遗传算法',
     nn: '神经网络优化', pricing: '应用实践 · 定价与利润'
   };
 
@@ -271,7 +272,7 @@
       body: ui.field('笔记标题', '<input class="input" id="noteTitle" value="' + U.esc(draft.title) + '">') +
         '<div class="field"><label class="field-label"><span>正文（Markdown）</span><span class="hint">支持 # 标题 / 列表 / 表格</span></label>' +
         '<textarea class="textarea mono" id="noteContent" style="min-height:320px;font-size:12.5px">' + U.esc(draft.content) + '</textarea></div>' +
-        '<div class="note-inline tiny">提示：生成后仍可在「实验笔记」中继续编辑，或导出为 .md 文件提交。</div>',
+        '<div class="note-inline tiny">提示：保存后会新建一篇笔记，不会覆盖同一记录之前生成的笔记；生成后仍可在「实验笔记」中继续编辑，或导出为 .md 文件提交。</div>',
       footer: '<button class="btn btn-ghost" data-close>取消</button>' +
         '<button class="btn btn-soft" id="saveOnly">仅保存</button>' +
         '<button class="btn btn-primary" id="saveView">保存并查看</button>',

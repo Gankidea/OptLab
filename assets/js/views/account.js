@@ -8,11 +8,14 @@
   var store = root.OptLab.store;
 
   var LAB_META = {
-    range: { name: '一维搜索 · 区间收缩', icon: 'i-target', color: '#c2410c' },
-    pricing: { name: '一维搜索 · 应用实践', icon: 'i-chart', color: '#b7791f' },
-    point: { name: '一维搜索 · 点搜索', icon: 'i-chart', color: '#0f6b63' },
+    range: { name: '一维搜索 · 区间消去法', icon: 'i-target', color: '#c2410c' },
+    pricing: { name: '应用实践 · 定价与利润', icon: 'i-chart', color: '#b7791f' },
+    point: { name: '一维搜索 · 导数法', icon: 'i-chart', color: '#0f6b63' },
+    unc2d: { name: '多维无约束优化', icon: 'i-target', color: '#b7791f' },
+    constr: { name: '约束优化 · 罚函数与 KKT', icon: 'i-layers', color: '#0f6b63' },
     lp: { name: '线性规划', icon: 'i-layers', color: '#6d28d9' },
     svm: { name: '支持向量机', icon: 'i-box', color: '#1d4ed8' },
+    heur: { name: '启发式算法 · 模拟退火与遗传算法', icon: 'i-chart', color: '#6d28d9' },
     nn: { name: '神经网络优化', icon: 'i-cpu', color: '#be123c' }
   };
 
@@ -255,6 +258,8 @@
 
   /* ---------------- 笔记 ---------------- */
   var noteState = { active: null, editing: false };
+  // 笔记列表的筛选条件：关键词（标题/正文）、所属实验、更新日期范围
+  var noteFilter = { q: '', lab: '', from: '', to: '' };
 
   function hasDraft() {
     var editor = document.getElementById('noteEditor');
@@ -276,30 +281,30 @@
       noteState.active = params.id;
       noteState.editing = false;
     }
-    var notes = store.notes();
-    var active = notes.find(function (n) { return n.id === noteState.active; });
+    var all = store.notes();
+    var active = all.find(function (n) { return n.id === noteState.active; });
     if (!active) {
-      active = notes[0];
+      active = all[0];
       noteState.active = active ? active.id : null;
       noteState.editing = false;
     }
+    var labNames = [];
+    all.forEach(function (n) {
+      var k = n.labName || '通用';
+      if (labNames.indexOf(k) < 0) labNames.push(k);
+    });
 
     el.innerHTML = '<div class="container page notes-page">' +
       '<div class="flex-between wrap gap-10" style="margin-bottom:18px">' +
       '<div><div class="crumbs"><a href="#/home">首页</a> / 实验笔记</div>' +
-      '<h1>实验笔记</h1><p class="muted" style="margin:6px 0 0;font-size:13px">由实验记录自动生成，可编辑后导出为 Markdown。</p></div>' +
+      '<h1>实验笔记</h1><p class="muted" style="margin:6px 0 0;font-size:13px">由实验记录自动生成，可编辑后导出为 Markdown；每次生成都会新建一篇，不会覆盖已有笔记。</p></div>' +
       '<div class="flex gap-6"><a class="btn btn-ghost btn-sm" href="#/records">从记录生成</a>' +
       '<button class="btn btn-primary btn-sm" id="newNote"><svg><use href="#i-plus"/></svg>新建笔记</button></div></div>' +
       loginHint() +
 
-      (notes.length ?
+      (all.length ? filterBarHTML(labNames) +
         '<div class="note-layout">' +
-        '<div class="note-side">' + notes.map(function (n) {
-          return '<button type="button" class="note-side-item ' + (n.id === noteState.active ? 'active' : '') +
-            '" aria-pressed="' + (n.id === noteState.active) + '" data-note-id="' + U.esc(n.id) + '">' +
-            '<span class="t">' + U.esc(n.title) + '</span><br>' +
-            '<span class="d">' + U.esc(n.labName || '通用') + ' · ' + U.timeAgo(n.updatedAt) + '</span></button>';
-        }).join('') + '</div>' +
+        '<div class="note-side" id="noteSide"></div>' +
         '<div class="panel">' +
         (active ? '<div class="flex-between wrap gap-10" style="margin-bottom:12px">' +
           '<div><h2 style="font-size:18px">' + U.esc(active.title) + '</h2>' +
@@ -330,15 +335,82 @@
       ui.confirm('当前笔记有未保存的修改，切换后将丢失。是否放弃修改？', { danger: true, okText: '放弃修改' })
         .then(function (ok) { if (ok) action(); });
     }
-    el.querySelectorAll('[data-note-id]').forEach(function (n) {
-      n.addEventListener('click', function () {
-        if (n.dataset.noteId === noteState.active) return;
-        switchNote(function () {
-          renderNotes(el, { id: n.dataset.noteId });
-          el.querySelector('.note-side-item.active').focus();
+    function filterBarHTML(labs) {
+      var opts = '<option value="">全部实验</option>' + labs.map(function (k) {
+        return '<option value="' + U.esc(k) + '"' + (noteFilter.lab === k ? ' selected' : '') + '>' + U.esc(k) + '</option>';
+      }).join('');
+      return '<div class="panel note-filters" style="padding:12px 14px;margin-bottom:14px">' +
+        '<div class="flex wrap gap-8" style="align-items:center">' +
+        '<input class="input" id="noteSearch" aria-label="搜索标题或正文" type="search" placeholder="搜索标题或正文…" value="' + U.esc(noteFilter.q) + '" style="flex:1;min-width:200px">' +
+        '<select class="input" id="noteLab" aria-label="按实验筛选" style="width:200px">' + opts + '</select>' +
+        '<input class="input" id="noteFrom" type="date" value="' + U.esc(noteFilter.from) + '" style="width:148px" title="更新日期起">' +
+        '<span class="tiny muted">至</span>' +
+        '<input class="input" id="noteTo" type="date" value="' + U.esc(noteFilter.to) + '" style="width:148px" title="更新日期止">' +
+        '<button class="btn btn-ghost btn-xs" id="noteReset">重置</button>' +
+        '</div><div class="tiny muted" id="noteCount" style="margin-top:8px"></div></div>';
+    }
+
+    function filteredNotes() {
+      var q = noteFilter.q.toLowerCase();
+      return all.filter(function (n) {
+        if (noteFilter.lab && (n.labName || '通用') !== noteFilter.lab) return false;
+        var day = String(n.updatedAt || '').slice(0, 10);
+        if (noteFilter.from && day < noteFilter.from) return false;
+        if (noteFilter.to && day > noteFilter.to) return false;
+        if (q && (String(n.title || '') + '\n' + String(n.content || '')).toLowerCase().indexOf(q) < 0) return false;
+        return true;
+      });
+    }
+
+    /** 只重绘左侧列表，避免筛选时打断正在编辑的正文 */
+    function paintNoteList() {
+      var side = document.getElementById('noteSide');
+      if (!side) return;
+      var list = filteredNotes();
+      var filtered = !!(noteFilter.q || noteFilter.lab || noteFilter.from || noteFilter.to);
+      var cnt = document.getElementById('noteCount');
+      if (cnt) cnt.textContent = '共 ' + all.length + ' 篇笔记' + (filtered ? '，命中 ' + list.length + ' 篇' : '');
+      side.innerHTML = list.length ? list.map(function (n) {
+        return '<button type="button" class="note-side-item ' + (n.id === noteState.active ? 'active' : '') +
+          '" aria-pressed="' + (n.id === noteState.active) + '" data-note-id="' + U.esc(n.id) + '">' +
+          '<span class="t">' + U.esc(n.title) + '</span><br>' +
+          '<span class="d">' + U.esc(n.labName || '通用') + ' · ' + U.timeAgo(n.updatedAt) + '</span></button>';
+      }).join('') : '<div class="empty" style="padding:24px 12px;text-align:center;font-size:12.5px">没有匹配的笔记</div>';
+      side.querySelectorAll('[data-note-id]').forEach(function (n) {
+        n.addEventListener('click', function () {
+          if (n.dataset.noteId === noteState.active) return;
+          switchNote(function () {
+            renderNotes(el, { id: n.dataset.noteId });
+            var cur = el.querySelector('.note-side-item.active');
+            if (cur) cur.focus();
+          });
         });
       });
-    });
+    }
+
+    if (all.length) {
+      var syncFilter = function () {
+        noteFilter.q = document.getElementById('noteSearch').value.trim();
+        noteFilter.lab = document.getElementById('noteLab').value;
+        noteFilter.from = document.getElementById('noteFrom').value;
+        noteFilter.to = document.getElementById('noteTo').value;
+        paintNoteList();
+      };
+      ['noteSearch', 'noteFrom', 'noteTo'].forEach(function (id) {
+        var node = document.getElementById(id);
+        node.addEventListener('input', syncFilter);
+        node.addEventListener('change', syncFilter);
+      });
+      document.getElementById('noteLab').addEventListener('change', syncFilter);
+      document.getElementById('noteReset').addEventListener('click', function () {
+        noteFilter = { q: '', lab: '', from: '', to: '' };
+        ['noteSearch', 'noteLab', 'noteFrom', 'noteTo'].forEach(function (id) {
+          document.getElementById(id).value = '';
+        });
+        paintNoteList();
+      });
+      paintNoteList();
+    }
     document.getElementById('newNote').addEventListener('click', function () {
       if (!ui.requireLogin('新建笔记')) return;
       switchNote(function () {

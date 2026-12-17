@@ -324,7 +324,7 @@
     var pi = profitFn(F, F.cost);
     var rec = root.OptLab.store.addRecord({
       title: '定价应用实践 · c=' + F.cost + '，q=' + U.fmt(F.a, 2) + '−' + U.fmt(Math.abs(F.b), 2) + 'p',
-      lab: 'pricing', labName: '一维搜索 · 应用实践', method: '黄金分割法（利润最大化）',
+      lab: 'pricing', labName: '应用实践 · 定价与利润', method: '黄金分割法（利润最大化）',
       params: { prices: F.prices, demand: F.demand, unitCost: F.cost, priceRange: [F.pmin, F.pmax], eps: F.eps },
       metrics: { price: R.x, priceAnalytic: F.analytic, profit: pi(R.x), a: F.a, bFit: F.b, r2: F.r2, rmse: F.rmse, iterations: R.iterations },
       summary: [
@@ -401,7 +401,7 @@
     el.innerHTML = shell();
     bind();
     apply();
-    root.OptLab.assistant.setContext('pricing', '一维搜索 · 应用实践：定价与利润最大化', paramsSummary);
+    root.OptLab.assistant.setContext('pricing', '应用实践 · 定价与利润：利润最大化', paramsSummary);
   }
 
   root.OptLab = root.OptLab || {};

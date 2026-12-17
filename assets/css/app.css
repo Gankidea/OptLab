@@ -484,6 +484,7 @@ details[open] summary { color: var(--brand-600); }
 #smoCtl .flex { flex-wrap: wrap; }
 #smoMain > .split-2, #kernelMain > .split-2 { margin-top: 16px; }
 .ctrl-panel .data-table :is(th,td) { padding: 5px 6px; }
+.data-table :is(th,td) { overflow-wrap: anywhere; }
 .ctrl-panel .data-table .input.cell { width: 100%; min-width: 64px; }
 .table-wrap, .ai-body, .modal { overscroll-behavior: contain; }
 .table-wrap tr:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
@@ -963,11 +964,12 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 /* 打印：记录 / 笔记 / 原理页 */
 @media print {
-  #aiMask, .toast-root, #modalRoot, .note-side, .notes-page > div:first-child, .topbar, .footer, .ai-drawer, .lab-actions, .ctrl-panel, .btn, .nav-toggle, .mobile-menu, .storage-banner, .play-bar, .speed-range, #replay, .record-ops, #q, .stale-bar { display: none !important; }
+  @page { size: A4; margin: 15mm; }
+  .note-filters, #aiMask, .toast-root, #modalRoot, .note-side, .notes-page > div:first-child, .topbar, .footer, .ai-drawer, .lab-actions, .ctrl-panel, .btn, .nav-toggle, .mobile-menu, .storage-banner, .play-bar, .speed-range, #replay, .record-ops, #q, .stale-bar { display: none !important; }
   body { background: #fff; font-size: 12px; }
   .container { max-width: none; padding: 0; }
   .page { padding: 0; animation: none; }
-  .notes-page .note-layout { display: block; } 
+  .notes-page .note-layout { display: block; }
   .notes-page .panel { break-inside: auto; border: 0; padding: 0; }
   .note-body { font-size: 10.5pt; line-height: 1.42; }
   .note-body h2 { margin: 10px 0 4px; font-size: 13pt; }

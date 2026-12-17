@@ -2,16 +2,16 @@
 
 **把算法停在第 k 步，看清下一步的选择。**
 
-面向最优化课程的交互式实验平台。六个工作台、五篇原理导读和本地助教随仓库一起分发。浏览器直接运行，无需构建、启动服务或配置 API Key。
+面向最优化课程的交互式实验平台。九个工作台、八篇原理导读和本地助教随仓库一起分发。浏览器直接运行，无需构建、启动服务或配置 API Key。
 
 [下载教学版 ZIP](https://github.com/Gankidea/OptLab/archive/refs/heads/master.zip)　·　[快速开始](#快速开始)　·　[实验目录](#实验目录)　·　[记录与笔记](#记录与笔记)　·　[实现与验证](#实现与验证)
 
-![区间收缩工作台，左侧设置搜索参数，右侧对照函数曲线、试探点和区间变化](preview/range.png)
+![区间消去工作台，左侧设置搜索参数，右侧对照函数曲线、试探点和区间变化](preview/range.png)
 
 ## 快速开始
 
 1. 下载并完整解压 ZIP，保持 `index.html` 与 `assets/` 在同一目录。双击 **`index.html`**，也可以把它拖入桌面浏览器。
-2. 打开 **课程中心 → 点搜索法**，选择 **梯度下降**。直接操作实验无需登录，保存时可选「以访客身份继续」。
+2. 打开 **课程中心 → 导数法**，选择 **梯度下降**。直接操作实验无需登录，保存时可选「以访客身份继续」。
 3. 将目标函数设为 `(x-2)^2`，初始点设为 `0`。保持容差 `0.000001`、最大迭代 `40`，依次试下面的学习率。每次先点「应用参数」，再点「单步」查看 **xₖ**，从第 0 步读起。
 
 ### 同一个函数，为什么有时会越走越远？
@@ -30,21 +30,31 @@
 
 ## 实验目录
 
-前五个工作台各配一篇原理导读。定价实验将区间收缩用于一个带边界的利润最大化问题。点击实验名可查看对应视图源码。
+八个算法工作台各配一篇原理导读。定价实验将区间消去用于一个带边界的利润最大化问题。点击实验名可查看对应视图源码。
 
 ### 一维搜索
 
-**[区间收缩](assets/js/views/range.js)**　固定区间和精度，比较黄金分割法、斐波那契法与二分法。前两种比较函数值，二分法使用中点导数。先检查单峰假设，多峰时区间缩短不保证找到全局最小值。
+**[区间消去](assets/js/views/range.js)**　固定区间和精度，比较黄金分割法、斐波那契法与二分法。前两种比较函数值，二分法使用中点导数。先检查单峰假设，多峰时区间缩短不保证找到全局最小值。
 
-**[点搜索](assets/js/views/point.js)**　用同一函数比较梯度下降、牛顿法与割线法。改变初始点，记录步长和终止原因。导数接近零也可能出现在极大点。
+**[导数法](assets/js/views/point.js)**　用同一函数比较梯度下降、牛顿法与割线法。改变初始点，记录步长和终止原因。导数接近零也可能出现在极大点。
 
-### 约束优化
+### 从二维轨迹到约束边界
+
+**[多维无约束优化](assets/js/views/unc2d.js)**　在同一起点对比最速下降、共轭梯度、BFGS 与牛顿法。切换精确线搜索、Armijo 回溯或固定步长，观察迭代轨迹和梯度范数。试着输入 `x^2 + y^2 + 3*sin(x)*cos(y)`。
+
+**[约束优化](assets/js/views/constr.js)**　先用外点罚函数逼近单位圆边界，再打开「KKT 条件检验」。比较自定义点 `(1.3, 1.3)` 与已知最优点，逐项看平稳性、原始可行、对偶可行和互补松弛。对非凸问题，满足一阶条件仍不足以证明最优。
+
+![约束实验，罚因子变化时的可行域和迭代轨迹](preview/constr.png)
+
+### 线性规划与分类
 
 **[线性规划](assets/js/views/lp.js)**　从标准形切换到含 ≥ 约束的例题，观察两阶段法。支持 2 或 3 个非负变量，最多 6 条约束。二维可看换基路径，三变量看基本解和单纯形表。
 
 **[支持向量机](assets/js/views/svm.js)**　固定样本，改变惩罚参数 C，对比线性核、RBF 核和多项式核。观察 SMO 更新过程中支持向量和决策边界的变化。训练准确率不能代替独立测试集表现。
 
-### 训练与建模
+### 随机搜索与建模
+
+**[启发式算法](assets/js/views/heur.js)**　用种子 `7` 运行模拟退火与遗传算法，按函数求值次数比较两种方法的搜索成本。保持参数不变，再运行一次核对轨迹。换种子可以观察单次结果的波动。
 
 **[神经网络](assets/js/views/nn.js)**　勾选四种优化器对比，点击「开始训练」。从第 0 轮回放，比较 SGD、Momentum、RMSprop 和 Adam 从相同初始权重出发的损失曲线。结论限于当前数据和超参数。
 
@@ -90,7 +100,7 @@ x,y,label
 
 ## 记录与笔记
 
-点击 **保存记录**，再到 **实验记录 → 生成笔记 → 保存并查看**。可以编辑生成的 Markdown 草稿，补充实验假设、异常现象和结论。同一记录再次生成并保存笔记会更新原笔记。
+点击 **保存记录**，再到 **实验记录 → 生成笔记 → 保存并查看**。可以编辑生成的 Markdown 草稿，补充实验假设、异常现象和结论。每次生成并保存都会新建一篇。要修改原文，请在笔记页按关键词、实验或日期找到那一篇，点击「编辑」后保存。
 
 - **分析结果**　在「实验记录」中筛选，再导出 CSV。文件包含当前筛选结果的记录信息、参数和关键指标。
 - **迁移记录**　导出筛选结果的 JSON，或在「个人中心」选择「导出全部记录」。在目标浏览器登录或选择访客，进入「实验记录」导入 JSON。支持单条记录或记录数组，按记录 ID 去重。
@@ -104,11 +114,11 @@ x,y,label
 
 - 账号、记录、笔记和设置写入当前浏览器的 `localStorage`。本地账号只用于区分实验档案，请使用独立的演示口令。换浏览器、移动目录或清理站点数据前先导出。若顶部提示存储受限，请勿依赖本次保存。
 - 默认助教通过本地知识库回答问题，部分回答能定位到当前实验的控件。「生成笔记」由本地模板完成，无需联网。
-- 可选的在线问答由浏览器直接请求配置的兼容接口。请求会带上问题、近期对话以及当前实验名称（如有），接口密钥随设置保存在本机。共享设备上建议保持离线模式。调用失败时会回退到本地知识库。
+- 可选的在线问答由浏览器直接请求配置的兼容接口。请求会带上问题、近期对话以及当前实验名称（如有），接口密钥随设置保存在本机。共享设备上建议保持离线模式。请求失败或超过 8 秒时会回退到本地知识库。
 
 ## 实现与验证
 
-从[页面入口](index.html)进入，[路由](assets/js/app.js)按地址中的 `#` 片段切换视图。以点搜索为例，[表达式解析器](assets/js/lib/expr.js)把函数文本编译为可调用函数，[求解器](assets/js/lib/algos.js)生成迭代序列，[工作台](assets/js/views/point.js)按当前步数更新曲线、表格和指标。回退一步时无需重新求解。
+从[页面入口](index.html)进入，[路由](assets/js/app.js)按地址中的 `#` 片段切换视图。以导数法为例，[表达式解析器](assets/js/lib/expr.js)把函数文本编译为可调用函数，[求解器](assets/js/lib/algos.js)生成迭代序列，[工作台](assets/js/views/point.js)按当前步数更新曲线、表格和指标。回退一步时无需重新求解。
 
 - **绘图**　[二维图表](assets/js/lib/charts.js)使用随包提供的 [D3 7.9.0](https://github.com/d3/d3/tree/v7.9.0)。[三维视图](assets/js/lib/scene3d.js)使用 Canvas 2D 绘制投影，支持拖动旋转与滚轮缩放。
 - **训练**　[神经网络工作台](assets/js/views/nn.js)支持 50～5000 轮。超过 500 轮时按时间分片执行。第 0 帧保留初始权重，便于核对优化器的起点。
@@ -122,8 +132,30 @@ x,y,label
 node tests/run-tests.js
 ```
 
-当前预期 **55/55 通过**。[命令行入口](tests/run-tests.js)在任一断言失败时返回非零退出码。用例覆盖表达式、数值算法、CSV 解析、异常输入以及训练快照一致性。浏览器交互、文件下载和打印排版需要另行检查。
+当前预期 **109/109 通过**。[命令行入口](tests/run-tests.js)在任一断言失败时返回非零退出码。自检产生的账号、记录与笔记只存在于独立的内存存储中。用例覆盖表达式、数值算法、CSV 解析、异常输入以及训练快照一致性。浏览器交互、文件下载和打印排版需要另行检查。
 
 ---
 
 **项目来源与分工**　本仓库 Fork 自 [NullWinters/OptLab](https://github.com/NullWinters/OptLab)。默认分支展示三人小组完成的《软件工程导论》课程设计。我负责表达式求值、优化算法、三维投影及数值回归测试。
+
+
+<details>
+<summary>D3.js 7.9.0 · ISC 许可声明</summary>
+
+```text
+Copyright 2010-2023 Mike Bostock
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+```
+
+</details>
